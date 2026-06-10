@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const { addToQueue, handleDisconnect, getGameData } = require('./matchmaking');
+const { addToQueue, handleDisconnect, getGameData, cleanupRoom } = require('./matchmaking');
 
 const app = express();
 const server = http.createServer(app);
@@ -21,13 +21,19 @@ io.on('connection', (socket) => {
     const data = getGameData(socket.id);
     if (!data) return;
 
-    const { roomId, game } = data;
-    const result = game.makeMove(index, symbol);
+    // Vérifier que le symbole envoyé appartient bien à ce socket
+    const { roomId, game, players } = data;
+    if (!players[symbol] || players[symbol].id !== socket.id) return;
 
+    // Valider l'index
+    const cellIndex = parseInt(index, 10);
+    if (!Number.isInteger(cellIndex)) return;
+
+    const result = game.makeMove(cellIndex, symbol);
     if (!result.valid) return;
 
     io.to(roomId).emit('move-made', {
-      index,
+      index: cellIndex,
       symbol: result.symbol,
       board: result.board,
     });
@@ -38,6 +44,7 @@ io.on('connection', (socket) => {
         isDraw: result.isDraw,
         board: result.board,
       });
+      cleanupRoom(socket.id);
     }
   });
 

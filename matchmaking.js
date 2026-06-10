@@ -5,6 +5,10 @@ const rooms = new Map();      // roomId -> { game, players: { X: socket, O: sock
 const socketRoom = new Map(); // socketId -> roomId
 
 function addToQueue(socket, io) {
+  // Ignorer si déjà en file ou en partie
+  if (waitingQueue.some(s => s.id === socket.id)) return;
+  if (socketRoom.has(socket.id)) return;
+
   if (waitingQueue.length === 0) {
     waitingQueue.push(socket);
     socket.emit('waiting');
@@ -66,4 +70,15 @@ function getGameData(socketId) {
   return { roomId, game: room.game, players: room.players };
 }
 
-module.exports = { addToQueue, removeFromQueue, handleDisconnect, getGameData };
+function cleanupRoom(socketId) {
+  const roomId = socketRoom.get(socketId);
+  if (!roomId) return;
+  const room = rooms.get(roomId);
+  if (room) {
+    socketRoom.delete(room.players.X.id);
+    socketRoom.delete(room.players.O.id);
+    rooms.delete(roomId);
+  }
+}
+
+module.exports = { addToQueue, removeFromQueue, handleDisconnect, getGameData, cleanupRoom };
