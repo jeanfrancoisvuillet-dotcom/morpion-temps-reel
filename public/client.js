@@ -15,8 +15,16 @@ const WINNING_LINES = [
   [0, 4, 8], [2, 4, 6],
 ];
 
-function setStatus(msg) {
+function setStatus(msg, turnSymbol = null) {
   statusEl.textContent = msg;
+  statusEl.className = turnSymbol ? `turn-${turnSymbol}` : '';
+}
+
+function setSearching(searching) {
+  findBtn.disabled = searching;
+  findBtn.innerHTML = searching
+    ? '<span class="spinner"></span> Recherche...'
+    : 'Trouver une partie';
 }
 
 function resetBoard() {
@@ -29,7 +37,7 @@ function resetBoard() {
 
 function renderBoard(board) {
   board.forEach((val, i) => {
-    if (val) {
+    if (val && !cells[i].textContent) {
       cells[i].textContent = val;
       cells[i].classList.add(val);
       cells[i].disabled = true;
@@ -61,7 +69,7 @@ function disableCells() {
 function startSearch() {
   resetBoard();
   replayBtn.hidden = true;
-  findBtn.disabled = true;
+  setSearching(true);
   mySymbol = null;
   myRoomId = null;
   myTurn = false;
@@ -91,16 +99,25 @@ socket.on('game-start', ({ symbol, roomId, board }) => {
   mySymbol = symbol;
   myRoomId = roomId;
   myTurn = symbol === 'X';
+  setSearching(false);
   renderBoard(board);
   if (myTurn) enableMyTurn();
-  setStatus(myTurn ? `C'est ton tour — tu joues ${symbol}` : `C'est le tour de l'adversaire — tu joues ${symbol}`);
+  const turnSymbol = myTurn ? mySymbol : (mySymbol === 'X' ? 'O' : 'X');
+  setStatus(
+    myTurn ? `C'est ton tour — tu joues ${symbol}` : `C'est le tour de l'adversaire — tu joues ${symbol}`,
+    myTurn ? mySymbol : null
+  );
 });
 
 socket.on('move-made', ({ board, symbol }) => {
   renderBoard(board);
   myTurn = symbol !== mySymbol;
   if (myTurn) enableMyTurn(); else disableCells();
-  setStatus(myTurn ? "C'est ton tour" : "C'est le tour de l'adversaire");
+  const nextSymbol = myTurn ? mySymbol : (mySymbol === 'X' ? 'O' : 'X');
+  setStatus(
+    myTurn ? "C'est ton tour" : "C'est le tour de l'adversaire",
+    myTurn ? mySymbol : null
+  );
 });
 
 socket.on('game-over', ({ winner, isDraw, board }) => {
