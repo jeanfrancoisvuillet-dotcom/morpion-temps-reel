@@ -1,10 +1,10 @@
 const TicTacToeGame = require('./game');
 
-// File d'attente et parties en cours
 const waitingQueue = [];
-const activeGames = new Map();
+const rooms = new Map();      // roomId -> { game, players: { X: socket, O: socket } }
+const socketRoom = new Map(); // socketId -> roomId
 
-function addPlayer(socket) {
+function addToQueue(socket, io) {
   if (waitingQueue.length === 0) {
     waitingQueue.push(socket);
     socket.emit('waiting');
@@ -12,34 +12,58 @@ function addPlayer(socket) {
   }
 
   const opponent = waitingQueue.shift();
+
+  // Attribution aléatoire des symboles
+  const [socketX, socketO] = Math.random() < 0.5
+    ? [socket, opponent]
+    : [opponent, socket];
+
+  const roomId = `room_${socketX.id}_${socketO.id}`;
   const game = new TicTacToeGame();
 
-  activeGames.set(socket.id, { game, opponent });
-  activeGames.set(opponent.id, { game, opponent: socket });
+  rooms.set(roomId, { game, players: { X: socketX, O: socketO } });
+  socketRoom.set(socketX.id, roomId);
+  socketRoom.set(socketO.id, roomId);
 
-  opponent.emit('game-start', { symbol: 'X', board: game.getState().board });
-  socket.emit('game-start', { symbol: 'O', board: game.getState().board });
+  socketX.join(roomId);
+  socketO.join(roomId);
+
+  socketX.emit('game-start', { symbol: 'X', roomId, board: game.getState().board });
+  socketO.emit('game-start', { symbol: 'O', roomId, board: game.getState().board });
 }
 
-function removePlayer(socketId) {
-  // Retirer de la file d'attente si présent
-  const index = waitingQueue.findIndex(s => s.id === socketId);
+function removeFromQueue(socket) {
+  const index = waitingQueue.findIndex(s => s.id === socket.id);
   if (index !== -1) {
     waitingQueue.splice(index, 1);
-    return;
-  }
-
-  // Prévenir l'adversaire si une partie était en cours
-  const entry = activeGames.get(socketId);
-  if (entry) {
-    entry.opponent.emit('opponent-left');
-    activeGames.delete(entry.opponent.id);
-    activeGames.delete(socketId);
   }
 }
 
-function getGame(socketId) {
-  return activeGames.get(socketId) || null;
+function handleDisconnect(socket, io) {
+  // Retirer de la file si en attente
+  removeFromQueue(socket);
+
+  // Nettoyer le salon si en partie
+  const roomId = socketRoom.get(socket.id);
+  if (!roomId) return;
+
+  const room = rooms.get(roomId);
+  if (room) {
+    io.to(roomId).emit('opponent-left');
+    rooms.delete(roomId);
+  }
+
+  socketRoom.forEach((rId, sId) => {
+    if (rId === roomId) socketRoom.delete(sId);
+  });
 }
 
-module.exports = { addPlayer, removePlayer, getGame };
+function getGameData(socketId) {
+  const roomId = socketRoom.get(socketId);
+  if (!roomId) return null;
+  const room = rooms.get(roomId);
+  if (!room) return null;
+  return { roomId, game: room.game, players: room.players };
+}
+
+module.exports = { addToQueue, removeFromQueue, handleDisconnect, getGameData };
